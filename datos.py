@@ -44,6 +44,7 @@ def cantidades(tabla, columnas):
 
 
 def validar(tabla):
+    """Comprueba la estructura, la unicidad y la coherencia semanal de las observaciones."""
     errores = []
     faltantes = tabla.isna() | tabla.apply(
         lambda columna: columna.map(lambda valor: isinstance(valor, str) and not valor.strip())

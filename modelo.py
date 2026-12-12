@@ -9,6 +9,7 @@ ARCHIVO_MODELO = RAIZ / "modelos" / "modelo_regresion.joblib"
 
 
 def entrenar(entrenamiento):
+    """Ajusta la regresión con el conjunto de entrenamiento ya separado."""
     if entrenamiento.empty:
         raise ValueError("No hay registros para entrenar el modelo.")
     modelo = LinearRegression()

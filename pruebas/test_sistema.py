@@ -166,6 +166,24 @@ class SistemaTest(unittest.TestCase):
                     self.assertEqual(app.session_state.evaluacion is not None, not con_real)
                     self.assertEqual(len(app.get("plotly_chart")), 2)
 
+            pulsar("Prueba")
+            self.assertFalse(app.get("file_uploader"))
+            self.assertFalse(app.radio)
+            detalle, metricas = app.session_state.prueba_reservada
+            self.assertEqual(detalle.id_registro.tolist(), self.pruebas.id_registro.tolist())
+            self.assertEqual(metricas["mae"], detalle.error_absoluto.mean())
+            self.assertEqual(len(app.get("plotly_chart")), 2)
+            self.assertTrue(any("250 a 650" in texto.value for texto in app.caption))
+            self.assertTrue(any("Dentro del límite" in mensaje.value for mensaje in app.success))
+
+            pulsar("Predecir")
+            app.radio[0].set_value("Importar dataset de prueba").run()
+            caso = self.pruebas.iloc[:1].assign(demanda_real=10_000)
+            app.get("file_uploader")[0].set_value(("error_alto.csv", caso.to_csv(index=False).encode(), "text/csv"))
+            pulsar("Predecir demanda")
+            self.assertTrue(any("Revisar" in mensaje.value for mensaje in app.warning))
+            self.assertGreater(app.session_state.prueba[1]["mae"], UMBRAL_MAE)
+
     def test_importar_solo_valida_hasta_confirmar_entrenamiento(self):
         from unittest.mock import patch
         from streamlit.testing.v1 import AppTest

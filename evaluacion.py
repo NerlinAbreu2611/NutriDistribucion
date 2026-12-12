@@ -18,6 +18,7 @@ RESULTADOS = RAIZ / "resultados"
 
 
 def evaluar_observaciones(modelo, observaciones):
+    """Compara las predicciones con la demanda real usando un modelo ya ajustado."""
     requeridas = ["centro", *VARIABLES, "demanda_real"]
     faltan = [columna for columna in requeridas if columna not in observaciones]
     if faltan:

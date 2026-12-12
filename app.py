@@ -6,7 +6,7 @@ import plotly.express as px
 import streamlit as st
 
 from datos import COLUMNAS, EJEMPLO, LIMITE_ENTRADA, VARIABLES, dividir, guardar_division, importar, validar
-from evaluacion import UMBRAL_MAE, evaluar, evaluar_observaciones, guardar_distribucion, guardar_evaluacion
+from evaluacion import JUSTIFICACION, evaluar, evaluar_observaciones, guardar_distribucion, guardar_evaluacion
 from modelo import entrenar, guardar_modelo, predecir
 from optimizacion import optimizar
 
@@ -33,7 +33,7 @@ estado = st.session_state
 def inicializar(generacion=0):
     estado.update(
         accion=None, dataset=None, nombre=None, modelo=None, predicciones=None,
-        prueba=None, evaluacion=None, distribucion=None, registros_manuales={}, listas={}, generacion=generacion,
+        prueba=None, prueba_reservada=None, evaluacion=None, distribucion=None, registros_manuales={}, listas={}, generacion=generacion,
     )
 
 
@@ -80,7 +80,7 @@ def reemplazar_dataset(datos, nombre):
     if errores:
         raise ValueError("\n".join(errores))
     estado.update(dataset=limpio, nombre=nombre, modelo=None, predicciones=None,
-                  prueba=None, evaluacion=None, distribucion=None, listas={})
+                  prueba=None, prueba_reservada=None, evaluacion=None, distribucion=None, listas={})
     estado[f"visible_detalle del entrenamiento_{estado.generacion}"] = False
 
 
@@ -222,7 +222,7 @@ def panel_entrenar():
             modelo = entrenar(base)
             guardar_division(estado.dataset)
             guardar_modelo(modelo)
-            estado.update(modelo=modelo, predicciones=None, prueba=None, evaluacion=None, distribucion=None)
+            estado.update(modelo=modelo, predicciones=None, prueba=None, prueba_reservada=None, evaluacion=None, distribucion=None)
             st.success(f"Modelo entrenado con {len(base)} observaciones de las semanas {base.semana.min()} a {base.semana.max()}.")
         except (ValueError, OSError) as error:
             st.error(str(error))
@@ -316,6 +316,20 @@ def panel_predecir():
         st.error(str(error))
 
 
+def panel_prueba():
+    st.subheader("Prueba con datos reservados")
+    if estado.modelo is None:
+        st.info("Entrena el modelo para probarlo con los datos reservados.")
+        return
+    try:
+        if estado.get("prueba_reservada") is None:
+            _, reserva = dividir(estado.dataset)
+            estado.prueba_reservada = evaluar_observaciones(estado.modelo, reserva)
+        mostrar_metricas("Resultados de la prueba", estado.prueba_reservada, "prueba_reservada")
+    except ValueError as error:
+        st.error(str(error))
+
+
 def evaluar_reserva():
     if estado.modelo is None:
         st.info("Entrena el modelo para evaluar las semanas reservadas.")
@@ -346,7 +360,8 @@ def mostrar_metricas(titulo, resultado, clave_graficos):
     diferencia.metric("Diferencia frente a usar la demanda anterior", ahorro)
     st.caption("El error promedio indica por cuántas raciones se apartó la estimación de la demanda real, en promedio. Cuanto menor, mejor.")
     aviso = st.success if metricas["estado"] == "Dentro del límite" else st.warning
-    aviso(f"{metricas['estado']} · {metricas['registros']} observaciones · Límite: {UMBRAL_MAE} raciones de error promedio")
+    aviso(f"{metricas['estado']} · {metricas['registros']} observaciones · Límite: {metricas['umbral_mae']} raciones de error promedio")
+    st.caption(JUSTIFICACION)
     with st.expander(f"Cómo leer las métricas · {titulo}"):
         st.write("**MAE** es el error promedio mostrado arriba. Si una estimación fue de 100 raciones y la demanda real fue de 110, el error de esa fila es de 10 raciones.")
         st.write(f"**RMSE · {metricas['rmse']:.2f} raciones.** Da más peso a los errores grandes y se expresa en raciones.")
@@ -354,7 +369,9 @@ def mostrar_metricas(titulo, resultado, clave_graficos):
         r2 = "N/D" if metricas["r2"] is None else f"{metricas['r2']:.4f}"
         st.write(f"**R² · {r2}.** Compara el ajuste con usar siempre la demanda media. Un valor de 1 indica ajuste perfecto, 0 equivale a usar la media y un valor negativo indica peor ajuste. Con una sola observación no está disponible.")
     with st.expander(f"Detalle · {titulo}"):
-        tabla(detalle, "pruebas propias" if clave_graficos == "prueba" else "evaluación")
+        busqueda = {"prueba": "predicciones con demanda real",
+                    "prueba_reservada": "datos de prueba"}.get(clave_graficos, "evaluación")
+        tabla(detalle, busqueda)
         if len(detalle) > 1:
             demanda = px.line(
                 detalle.rename(columns=ETIQUETAS), y=["Demanda real", "Demanda predicha"],
@@ -449,12 +466,12 @@ if estado.accion in {"Importar", "Probar", "Evaluar", "Limpiar", None}:
     estado.accion = "Entrenar"
 
 st.title("NutriDistribución")
-acciones = {"Entrenar": panel_entrenar, "Predecir": panel_predecir}
-botones = st.columns(3)
+acciones = {"Entrenar": panel_entrenar, "Predecir": panel_predecir, "Prueba": panel_prueba}
+botones = st.columns(4)
 for columna, accion in zip(botones, acciones):
     columna.button(accion, on_click=estado.update, kwargs={"accion": accion}, width="stretch",
                    type="primary" if estado.accion == accion else "secondary")
-botones[2].button("Limpiar", on_click=limpiar, width="stretch")
+botones[3].button("Limpiar", on_click=limpiar, width="stretch")
 acciones[estado.accion]()
 
 izquierda, derecha = st.columns(2)
@@ -469,7 +486,7 @@ if estado.accion == "Entrenar":
         tabla(pd.DataFrame({"Variable": [ETIQUETAS[columna] for columna in VARIABLES],
                            "Coeficiente": estado.modelo.coef_}))
         st.caption(f"Intercepto: {estado.modelo.intercept_:.4f}")
-else:
+elif estado.accion == "Predecir":
     predicciones = predicciones_visibles()
     if not predicciones.empty and mostrar_panel("resultados", visible=True):
         mostrar_predicciones(predicciones)
